@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Object Search UI</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;margin:16px}
+    .container{max-width:1000px;margin:auto}
+    input[type=text]{width:70%;padding:8px;font-size:16px}
+    button{padding:9px 12px;margin-left:6px}
+    .row{display:flex;gap:12px;align-items:center;margin-top:12px}
+    .results{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:14px}
+    .card{border:1px solid #ddd;border-radius:6px;padding:8px;background:#fff}
+    .thumb{width:100%;height:120px;object-fit:cover;border-radius:4px}
+    .meta{font-size:13px;margin-top:6px}
+    a.preview{display:inline-block;margin-top:6px;color:#0066cc}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Object Search (local)</h2>
+
+    <div class="row">
+      <input id="q" type="text" placeholder='Text query e.g. "blue bottle"'>
+      <button id="searchText">Search (text)</button>
+      <input id="imgFile" type="file" accept="image/*" style="margin-left:10px">
+      <button id="searchImage">Search (image)</button>
+    </div>
+
+    <div id="status" style="margin-top:10px;color:#666"></div>
+
+    <div class="results" id="results"></div>
+  </div>
+
+<script>
+const API_ROOT = ""; // empty = same origin (when using /ui), or "http://localhost:5000" if serving UI from file server
+const $ = id => document.getElementById(id);
+
+function showStatus(t){ $('status').innerText = t || '' }
+
+function makeCropUrl(crop_path){
+  // API returns paths like "data\\crops\\file.jpg" or "data/crops/file.jpg"
+  if(!crop_path) return '';
+  crop_path = crop_path.replace(/\\\\/g,'/').replace(/\\/g,'/'); // windows backslashes -> slashes
+  // remove leading "data/" if present
+  if(crop_path.startsWith('data/')) crop_path = crop_path.slice(5);
+  // return the media endpoint
+  return `${API_ROOT}/media/${crop_path}`;
+}
+
+function makePreviewUrl(id){
+  return `${API_ROOT}/preview/${id}`;
+}
+
+async function searchText(){
+  const q = $('q').value.trim();
+  if(!q){ showStatus('Type a text query'); return; }
+  showStatus('Searching...');
+  try{
+    const res = await fetch((API_ROOT||'') + '/search/text', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({query:q, top_k:10})
+    });
+    const data = await res.json();
+    renderResults(data);
+    showStatus(`Found ${data.length} matches`);
+  }catch(e){
+    showStatus('Error: '+e.message);
+  }
+}
+
+async function searchImage(){
+  const f = $('imgFile').files[0];
+  if(!f){ showStatus('Select an image file first'); return; }
+  showStatus('Searching image...');
+  try{
+    const form = new FormData();
+    form.append('image', f);
+    form.append('top_k', '10');
+    const res = await fetch((API_ROOT||'') + '/search/image', { method:'POST', body: form });
+    const data = await res.json();
+    renderResults(data);
+    showStatus(`Found ${data.length} matches`);
+  }catch(e){
+    showStatus('Error: '+e.message);
+  }
+}
+
+function renderResults(items){
+  const out = $('results');
+  out.innerHTML = '';
+  if(!items || items.length===0){ out.innerHTML = '<div style="color:#555">No results</div>'; return; }
+  items.forEach(it => {
+    const div = document.createElement('div'); div.className='card';
+    const img = document.createElement('img'); img.className='thumb';
+    img.src = makeCropUrl(it.crop_path);
+    img.onerror = () => { img.src = makePreviewUrl(it.id) }; // fallback to preview frame
+    div.appendChild(img);
+
+    const meta = document.createElement('div'); meta.className='meta';
+    meta.innerHTML = `<b>${it.label}</b> (${(it.score||0).toFixed(2)})<br>
+      ${it.timestamp || ''}<br>
+      cam: ${it.camera_id || ''}<br>
+      bbox: [${(it.bbox||[]).join(',')}]<br>
+      <a class="preview" href="${makePreviewUrl(it.id)}" target="_blank">Open preview/frame</a>`;
+    div.appendChild(meta);
+    out.appendChild(div);
+  });
+}
+
+$('searchText').addEventListener('click', searchText);
+$('searchImage').addEventListener('click', searchImage);
+
+// allow Enter in text box
+$('q').addEventListener('keydown', e=> { if(e.key==='Enter') searchText() });
+</script>
+</body>
+</html>

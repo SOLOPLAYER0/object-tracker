@@ -1,0 +1,7 @@
+__pycache__/
+data/
+*.db
+*.pt
+preview_*.jpg
+project.zip
+.env
